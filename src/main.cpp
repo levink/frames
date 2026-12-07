@@ -341,7 +341,9 @@ namespace ui {
         struct TreeNode {
             bool folder = false;
             bool loaded = false;
+            bool closed = false;
             bool expanded = false;
+            bool topLevel = false;
             fs::path path;
             string name;
             list<TreeNode> childreen;
@@ -349,39 +351,42 @@ namespace ui {
 
         char searchBuffer[32] = { 0 };
         list<FileItem> files;
-        TreeNode folder;
-        bool needCloseFolder = false;
+        list<TreeNode> folders;
 
     public:
         void openFolder(const string& pathUTF8) {
             fs::path path = fs::u8path(pathUTF8);
-            bool exists = fs::exists(path);
-            if (!exists) {
+
+            if (!fs::exists(path)) {
                 return;
             }
 
+            TreeNode& item = folders.emplace_back();
+
             if (fs::is_directory(path)) {
-                folder.folder = true;
-                folder.loaded = true;
-                folder.expanded = true;
-                folder.path = path;
-                folder.name = toUTF8(path.filename());
-                loadChildreen(folder);
+                item.folder = true;
+                item.loaded = true;
+                item.closed = false;
+                item.expanded = true;
+                item.topLevel = true;
+                item.path = path;
+                item.name = toUTF8(path.filename());
+                loadChildreen(item);
             }
             else {
-                folder.folder = false;
+                std::cout << "runtime error" << std::endl;
+                throw new std::runtime_error("runtime error. todo this");
+                /*folder.folder = false;
                 folder.loaded = false;
                 folder.expanded = false;
                 folder.path = path;
-                folder.name = toUTF8(path.filename());
+                folder.name = toUTF8(path.filename());*/
             }
         }
-        void closeFolder() {
-            folder.folder = false;
-            folder.loaded = false;
-            folder.expanded = false;
-            folder.path.clear();
-            folder.name.clear();
+        void closeFolder(int index) {
+            auto it = folders.begin();
+            std::advance(it, index);
+            folders.erase(it);
         }
         void openFile(const string& pathUTF8) {
             fs::path path = fs::u8path(pathUTF8);
@@ -398,24 +403,31 @@ namespace ui {
         }
         void saveState(WorkState& ws) const {
             auto& state = ws.fileTree;
-            state.folder = toUTF8(folder.path);
+            
             state.files.reserve(files.size());
             for (auto& item : files) {
                 state.files.push_back(toUTF8(item.path));
             }
+
+            state.folders.reserve(folders.size());
+            for (auto& item : folders) {
+                state.folders.push_back(toUTF8(item.path));
+            }
         }
         void restoreState(const WorkState& ws) {
-            auto& state = ws.fileTree;
-            if (!state.folder.empty()) {
-                openFolder(state.folder);
-            }
-            
-            auto& files = state.files;
+
+            auto& files = ws.fileTree.files;
             for (auto it = files.rbegin(); it != files.rend(); it++) {
                 openFile(*it);
             }
+            
+            auto& folders = ws.fileTree.folders;
+            for (auto it = folders.rbegin(); it != folders.rend(); it++) {
+                openFolder(*it);
+            }
         }
         void draw() {
+            int item_id = 0;
             const auto regionX = ImGui::GetContentRegionAvail().x;
             const auto btnSize = ImVec2(regionX, 0);
             ImGui::SetNextItemWidth(regionX);
@@ -423,7 +435,7 @@ namespace ui {
             ImGui::Spacing();
 
             const bool hasFiles = !files.empty();
-            const bool hasFolder = !folder.name.empty();
+            const bool hasFolders = !folders.empty();
             if (hasFiles) {
 
                 FileItem* itemForDelete = nullptr;
@@ -431,11 +443,11 @@ namespace ui {
                 auto group_start = ImGui::GetCursorPosX() + style.FramePadding.x;
                 auto group_size = ImVec2(regionX - 2 * style.FramePadding.x, 0);
                 auto btn_offset = group_size.x - style.ItemSpacing.x - style.FramePadding.x;
-
+               
                 ImGui::SetCursorPosX(group_start);
                 ImGui::BeginGroup();
-                for (int id = 0; auto& item : files) {
-                    ImGui::PushID(id++);
+                for (auto& item : files) {
+                    ImGui::PushID(item_id++);
                     ImGui::SetNextItemAllowOverlap();
                     ImGui::Selectable(item.name.c_str(), false, 0, group_size);
                     setDragDrop(&item.path, item.name);
@@ -454,39 +466,42 @@ namespace ui {
                         return itemForDelete == &node;
                     });
                 }
-
             }
 
-            if (hasFiles && hasFolder) {
+            if (hasFiles && hasFolders) {
                 ImGui::Spacing();
                 ImGui::Separator();
                 ImGui::Spacing();
             }
 
-            if (hasFolder) {
-                drawNode(folder);
+            if (hasFolders) {
+                for (auto& item : folders) {
+                    ImGui::PushID(item_id++);
+                    drawNode(item);
+                    ImGui::PopID();
+                }
             } else {
                 ImGui::Spacing();
                 if (ImGui::Button("Open Folder", btnSize)) { cmd::openFolder(); }
             }
 
-            if (needCloseFolder) {
-                needCloseFolder = false;
-                closeFolder();
-            }
+            folders.remove_if([](TreeNode& item) {
+                return item.closed;
+            });
         }
     private:
         void loadChildreen(TreeNode& parent) {
             parent.childreen.clear();
             for (const auto& child : fs::directory_iterator(parent.path)) {
-                auto& childPath = child.path();
-                TreeNode node;
-                node.folder = fs::is_directory(childPath);
-                node.loaded = false;
-                node.expanded = false;
-                node.path = childPath;
-                node.name = toUTF8(childPath.filename());
-                parent.childreen.push_back(node);
+                auto& path = child.path();
+                auto& item = parent.childreen.emplace_back();
+                item.folder = fs::is_directory(path);
+                item.loaded = false;
+                item.closed = false;
+                item.expanded = false;
+                item.topLevel = false;
+                item.path = path;
+                item.name = toUTF8(path.filename());
             }
 
             auto foldersOnTop = [](const TreeNode& left, const TreeNode& right) {
@@ -500,13 +515,13 @@ namespace ui {
                 base_flags |= ImGuiTreeNodeFlags_DefaultOpen;
             }
 
-            bool isTopLevel = (&node == &folder);
-            auto rx = isTopLevel ? ImGui::GetContentRegionAvail().x : 0.f;
+            auto rx = node.topLevel ? ImGui::GetContentRegionAvail().x : 0.f;
             node.expanded = ImGui::TreeNodeEx(node.name.c_str(), base_flags);
-            if (isTopLevel) {
-                ImGui::SameLine(rx - ImGui::GetStyle().WindowPadding.x);
+            if (node.topLevel) {
+                auto& style = ImGui::GetStyle();
+                ImGui::SameLine(rx - style.WindowPadding.x);
                 if (ImGui::SmallButton("X")) {
-                    needCloseFolder = true;
+                    node.closed = true;
                 }
                 ImGui::SetItemTooltip("Close");
             }
@@ -565,9 +580,8 @@ namespace ui {
     FrameController* seekTarget = nullptr;
     FrameWindow* singleModeTarget = nullptr;
 
-    static void newFrame();
     static void render();
-    static void draw();
+    static void drawFrame();
     static void drawMainMenuBar(float& height);
     static void drawColorWindow();
     static void drawHotKeysWindow();
@@ -596,12 +610,11 @@ ui::FrameController fc[2] = {
     { player1, render.frames[1], frameWindow_1 }
 };
 
-static void ui::newFrame() {
+static void ui::drawFrame() {  
+
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
-}
-static void ui::draw() {  
 
     auto workSize = ImGui::GetMainViewport()->WorkSize;
     auto winPadding = ImGui::GetStyle().WindowPadding;
@@ -611,7 +624,6 @@ static void ui::draw() {
 
     float menuHeight = 0.f;
     ui::drawMainMenuBar(menuHeight);
-
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
     ImGui::SetNextWindowPos(ImVec2(0, menuHeight));
@@ -1243,8 +1255,7 @@ int main(int argc, char* argv[]) {
         glClearColor(0.1f, 0.1f, 0.15f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
 
-        ui::newFrame();
-        ui::draw();
+        ui::drawFrame();
         render.renderFrames();
         ui::render();
 

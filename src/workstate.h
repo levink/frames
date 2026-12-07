@@ -8,12 +8,12 @@ struct MainState {
 };
 
 struct FileTreeState {
-    std::string folder;
     std::vector<std::string> files;
+    std::vector<std::string> folders;
 };
 
 struct WorkState {
-    const uint32_t formatVersion = 3;
+    const uint32_t formatVersion = 4;
     MainState main;
     FileTreeState fileTree;
 

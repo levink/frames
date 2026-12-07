@@ -27,6 +27,12 @@ namespace {
 			file.write((const char*)&count, sizeof(count));
 			file.write(data, count);
 		}
+		void putStrings(const vector<string>& values) {
+			putUInt64(values.size());
+			for (const auto& val : values) {
+				putString(val);
+			}
+		}
 		void putFloat(float value) {
 			file.write((const char*)&value, sizeof(value));
 		}
@@ -66,6 +72,14 @@ namespace {
 			buf[count] = 0;
 			value.assign(buf);
 		}
+		void getStrings(vector<string>& values) {
+			size_t capacity = 0;
+			getUInt64(capacity);
+			values.resize(capacity);
+			for (size_t i = 0; i < capacity; i++) {
+				getString(values[i]);
+			}
+		}
 		void getFloat(float& result) {
 			file.read((char*)&result, sizeof(result));
 		}
@@ -87,30 +101,20 @@ void WorkState::save(const char* path) {
 	writer.putVersion(formatVersion);
 
 	// Main
-	{
-		writer.putUInt32(main.width);
-		writer.putUInt32(main.height);
-	}
-
+	writer.putUInt32(main.width);
+	writer.putUInt32(main.height);
+	
 	// File Tree
-	{
-		writer.putString(fileTree.folder);
-		writer.putUInt64(fileTree.files.size());
-		for (const auto& item : fileTree.files) {
-			writer.putString(item);
-		}
-	}
+	writer.putStrings(fileTree.folders);
+	writer.putStrings(fileTree.files);
 
-	// Global
-	{
-		writer.putBool(openedColor);
-		writer.putBool(openedKeys);
-		writer.putBool(openedWorkspace);
-
-		writer.putUInt8(splitMode);
-		writer.putUInt32(drawLineWidth);
-		writer.putRGB(drawLineColor);
-	}
+	// Globals
+	writer.putBool(openedColor);
+	writer.putBool(openedKeys);
+	writer.putBool(openedWorkspace);
+	writer.putUInt8(splitMode);
+	writer.putUInt32(drawLineWidth);
+	writer.putRGB(drawLineColor);
 }
 
 bool WorkState::load(const char* path) {
@@ -125,32 +129,20 @@ bool WorkState::load(const char* path) {
 	}
 
 	// Main
-	{
-		reader.getUInt32(main.width);
-		reader.getUInt32(main.height);
-	}
+	reader.getUInt32(main.width);
+	reader.getUInt32(main.height);
 	
 	// File Tree
-	{
-		reader.getString(fileTree.folder);
-		size_t size = 0; 
-		reader.getUInt64(size);
-		fileTree.files.resize(size);
-		for (size_t i = 0; i < size; i++) {
-			reader.getString(fileTree.files[i]);
-		}
-	}
+	reader.getStrings(fileTree.folders);
+	reader.getStrings(fileTree.files);
 
-	// Global
-	{
-		reader.getBool(openedColor);
-		reader.getBool(openedKeys);
-		reader.getBool(openedWorkspace);
-
-		reader.getUInt8(splitMode);
-		reader.getUInt32(drawLineWidth);
-		reader.getRGB(drawLineColor);
-	}
+	// Globals
+	reader.getBool(openedColor);
+	reader.getBool(openedKeys);
+	reader.getBool(openedWorkspace);
+	reader.getUInt8(splitMode);
+	reader.getUInt32(drawLineWidth);
+	reader.getRGB(drawLineColor);
 	
 	return true;
 }
