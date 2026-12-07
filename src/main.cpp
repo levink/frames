@@ -356,32 +356,22 @@ namespace ui {
     public:
         void openFolder(const string& pathUTF8) {
             fs::path path = fs::u8path(pathUTF8);
-
             if (!fs::exists(path)) {
+                return;
+            }
+            if (!fs::is_directory(path)) {
                 return;
             }
 
             TreeNode& item = folders.emplace_back();
-
-            if (fs::is_directory(path)) {
-                item.folder = true;
-                item.loaded = true;
-                item.closed = false;
-                item.expanded = true;
-                item.topLevel = true;
-                item.path = path;
-                item.name = toUTF8(path.filename());
-                loadChildreen(item);
-            }
-            else {
-                std::cout << "runtime error" << std::endl;
-                throw new std::runtime_error("runtime error. todo this");
-                /*folder.folder = false;
-                folder.loaded = false;
-                folder.expanded = false;
-                folder.path = path;
-                folder.name = toUTF8(path.filename());*/
-            }
+            item.folder = true;
+            item.loaded = true;
+            item.closed = false;
+            item.expanded = true;
+            item.topLevel = true;
+            item.path = path;
+            item.name = toUTF8(path.filename());
+            loadChildreen(item);
         }
         void closeFolder(int index) {
             auto it = folders.begin();
